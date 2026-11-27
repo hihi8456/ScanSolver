@@ -100,9 +100,23 @@ label{display:grid;gap:6px;font-size:14px;color:var(--mut)}
 input,select{font:16px "IBM Plex Sans KR",sans-serif;padding:11px 12px;border-radius:10px;border:1.5px solid var(--line);
  background:var(--bg);color:var(--ink);min-height:46px;width:100%}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.keys{display:grid;gap:12px}
+[hidden]{display:none!important}
 .hist{list-style:none;margin:0;padding:0 16px 14px;display:grid;gap:6px}
 .hist li{display:flex;justify-content:space-between;gap:10px;font-size:14px;border-bottom:1px dashed var(--line);padding:6px 0}
 .hist time{color:var(--mut);white-space:nowrap}
+/* v2: mode switch, chip button, hud off button */
+button.chip{min-height:36px;font:500 13px/1 "IBM Plex Sans KR",sans-serif;background:transparent;box-shadow:none;padding:5px 12px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--paper);
+ box-shadow:inset 0 0 0 1.5px var(--line);margin-bottom:12px}
+.seg button{min-height:42px;box-shadow:none;background:transparent;font-size:15px;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.hud .grow{flex:1}
+.hud button{min-height:34px;padding:0 12px;font-size:13px;background:rgba(255,255,255,.16);color:#fff;box-shadow:none;border-radius:9px}
+.vf.camon{cursor:pointer}
+.vf.frozen .scan{opacity:0}
+.btn{white-space:nowrap;font-size:15px}
+.ring.hide{display:none}
 @media(prefers-reduced-motion:reduce){.vf.live .scan{animation:none;top:50%}.flash.go{animation:none}}
 </style>
 </head>
@@ -110,40 +124,53 @@ input,select{font:16px "IBM Plex Sans KR",sans-serif;padding:11px 12px;border-ra
 <main class="wrap">
  <div class="top">
   <h1>스캔 <span>풀이</span></h1>
-  <span class="chip" id="engine">연결 확인 중…</span>
+  <button class="chip" id="chip" type="button">연결 확인 중…</button>
  </div>
 
  <section>
+  <div class="seg" role="group" aria-label="촬영 방식">
+   <button type="button" id="modeTap" aria-pressed="true">누르면 멈추고 풀기</button>
+   <button type="button" id="modeAuto" aria-pressed="false">2초 자동 스캔</button>
+  </div>
   <div class="vf" id="vf">
    <video id="video" playsinline muted></video>
    <img id="shot" alt="" hidden>
    <div class="idle">
     <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true"><rect x="8" y="16" width="56" height="42" rx="10" fill="none" stroke="#fff" stroke-width="3"/><circle cx="36" cy="37" r="12" fill="none" stroke="#ff5a69" stroke-width="3"/><rect x="26" y="9" width="20" height="8" rx="3" fill="#fff"/></svg>
-    <div>시작을 누르고 문제 위로<br>카메라를 천천히 지나가세요</div>
+    <div>카메라를 켜고<br>문제를 화면에 맞춰 주세요</div>
    </div>
    <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
    <div class="scan"></div>
    <div class="flash" id="flash"></div>
-   <div class="hud"><svg class="ring" id="ring" viewBox="0 0 26 26"><circle class="bgc" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg><span id="status">대기 중</span></div>
+   <div class="hud"><svg class="ring hide" id="ring" viewBox="0 0 26 26"><circle class="bgc" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg><span class="grow" id="status">대기 중</span><button type="button" id="offBtn" hidden>끄기</button></div>
   </div>
   <div class="ctl">
-   <button class="primary" id="startBtn">자동 스캔 시작</button>
-   <label class="btn" id="photoBtn">사진 찍기<input type="file" id="file" accept="image/*" capture="environment"></label>
+   <button class="primary" id="mainBtn" type="button">카메라 켜기</button>
+   <label class="btn" id="photoBtn">사진 올리기<input type="file" id="file" accept="image/*" capture="environment"></label>
   </div>
-  <p class="note" id="camNote">2초마다 자동 촬영하고, 화면이 바뀌었을 때만 풀이합니다. 흔들린 사진은 건너뜁니다.</p>
+  <p class="note" id="camNote"></p>
 
   <details id="settings">
    <summary>설정</summary>
    <div class="form">
+    <div class="keys" id="keyArea">
+     <label>풀이 엔진<select id="engineSel"><option value="gemini">Gemini — 무료 키</option><option value="claude">Claude — 유료 키</option></select></label>
+     <div class="keys" id="gBox">
+      <label>Gemini API 키 <input id="gkey" type="password" autocomplete="off" placeholder="AIza…"></label>
+      <p class="note">aistudio.google.com → Get API key에서 무료 발급(카드 등록 없음). 무료 등급은 보낸 사진을 구글이 서비스 개선에 쓸 수 있고, 하루 사용 횟수 제한이 있어요.</p>
+      <label>모델<select id="gmodel"><option value="gemini-3.5-flash">Gemini 3.5 Flash (권장)</option><option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite (더 빠름)</option><option value="gemini-3-flash-preview">Gemini 3 Flash</option></select></label>
+     </div>
+     <div class="keys" id="cBox">
+      <label>Anthropic API 키 <input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+      <p class="note">console.anthropic.com에서 발급, 크레딧 충전 필요.</p>
+      <label>모델<select id="model"><option value="claude-sonnet-5-5">Sonnet 5.5 (빠름)</option><option value="claude-opus-5-5">Opus 5.5 (정확)</option><option value="claude-haiku-5-5">Haiku 5.5 (저렴)</option></select></label>
+     </div>
+     <p class="note">키는 이 휴대폰에만 저장돼요.</p>
+    </div>
     <div class="row">
      <label>반복 횟수<select id="repeat"></select></label>
-     <label>촬영 간격<select id="interval"><option value="1.5">1.5초</option><option value="2">2초</option><option value="3">3초</option><option value="4">4초</option></select></label>
+     <label>자동 간격<select id="interval"><option value="1.5">1.5초</option><option value="2">2초</option><option value="3">3초</option><option value="4">4초</option></select></label>
      <label>말 속도<select id="rate"><option value="0.8">느리게</option><option value="1">보통</option><option value="1.25">빠르게</option></select></label>
-    </div>
-    <div id="keyBox" hidden>
-     <label>Anthropic API 키 <input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-     <p class="note">이 기기 브라우저에만 저장됩니다. console.anthropic.com에서 발급.</p>
-     <label>모델<select id="model"><option value="claude-sonnet-5-5">Sonnet 5.5 (빠름)</option><option value="claude-opus-5-5">Opus 5.5 (정확)</option><option value="claude-haiku-5-5">Haiku 5.5 (저렴)</option></select></label>
     </div>
    </div>
   </details>
@@ -151,7 +178,7 @@ input,select{font:16px "IBM Plex Sans KR",sans-serif;padding:11px 12px;border-ra
 
  <section>
   <div class="sheet" aria-live="polite">
-   <header><h2>답안</h2><button id="replay" disabled>다시 듣기</button></header>
+   <header><h2>답안</h2><button id="replay" type="button" disabled>다시 듣기</button></header>
    <div id="answers"><div class="empty">아직 푼 문제가 없습니다.<br>객관식 · 주관식 · 서술형 모두 됩니다.</div></div>
    <div class="speak" id="speak" hidden><span id="speakTxt">읽는 중</span><span class="dots" id="dots"></span></div>
   </div>
@@ -166,53 +193,72 @@ input,select{font:16px "IBM Plex Sans KR",sans-serif;padding:11px 12px;border-ra
 {
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const S = {running:false, busy:false, stream:null, timer:null, lastSig:null, sample:null, sampleImg:false, tts:null,
-  spokenText:'', speakToken:0, history:[], koVoice:null};
+const APP = !!window.AndroidBridge;   // running inside the Android app
+const S = {cam:false, frozen:false, busy:false, stream:null, timer:null, lastSig:null, backoff:0,
+  sample:null, sampleImg:false, tts:null, spokenText:'', speakToken:0, history:[], koVoice:null, shotUrl:null};
 
 // ---------- settings ----------
-const cfg = {repeat:5, interval:2, rate:1, key:'', model:'claude-sonnet-5-5'};
-try { Object.assign(cfg, JSON.parse(localStorage.getItem('scanSolverCfg') || '{}')); } catch(e) {}
+const cfg = {repeat:5, interval:2, rate:1, mode:'tap', engine:'gemini', gkey:'', gmodel:'gemini-3.5-flash', key:'', model:'claude-sonnet-5-5'};
+try {
+  const saved = JSON.parse(localStorage.getItem('scanSolverCfg') || '{}');
+  if (saved.key && !saved.engine) saved.engine = 'claude';
+  Object.assign(cfg, saved);
+} catch(e) {}
 const save = () => { try { localStorage.setItem('scanSolverCfg', JSON.stringify(cfg)); } catch(e) {} };
 $('repeat').innerHTML = [1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n}번</option>`).join('');
-for (const k of ['repeat','interval','rate','key','model']) {
-  $(k).value = String(cfg[k]);
-  $(k).addEventListener('change', () => { cfg[k] = (k==='key'||k==='model') ? $(k).value.trim() : Number($(k).value); save(); updateEngine(); });
+const FIELDS = {repeat:'repeat', interval:'interval', rate:'rate', engineSel:'engine', gkey:'gkey', gmodel:'gmodel', key:'key', model:'model'};
+const NUM = new Set(['repeat','interval','rate']);
+for (const [id, k] of Object.entries(FIELDS)) {
+  $(id).value = String(cfg[k]);
+  $(id).addEventListener('change', () => {
+    cfg[k] = NUM.has(k) ? Number($(id).value) : $(id).value.trim(); save(); updateEngine();
+    if (k === 'interval' && S.cam && cfg.mode === 'auto') startTimer();
+  });
 }
 
-// ---------- engine: Claude in artifact, or own API key ----------
+// ---------- engine ----------
+const inApp = () => S.sample && S.sampleImg;   // Claude artifact: no key needed
+const hasKey = () => cfg.engine === 'gemini' ? !!cfg.gkey : !!cfg.key;
 function updateEngine(){
-  const e = $('engine');
-  if (S.sample && S.sampleImg) { e.textContent = 'Claude 연결됨'; e.className = 'chip on'; $('keyBox').hidden = true; }
-  else if (cfg.key) { e.textContent = 'API 키 사용'; e.className = 'chip on'; $('keyBox').hidden = false; }
-  else { e.textContent = 'API 키 필요'; e.className = 'chip warn'; $('keyBox').hidden = false; }
+  const c = $('chip');
+  $('keyArea').hidden = !!inApp();
+  $('gBox').hidden = cfg.engine !== 'gemini';
+  $('cBox').hidden = cfg.engine !== 'claude';
+  if (inApp()) { c.textContent = 'Claude 연결됨'; c.className = 'chip on'; }
+  else if (hasKey()) { c.textContent = cfg.engine === 'gemini' ? 'Gemini 무료' : 'Claude API'; c.className = 'chip on'; }
+  else { c.textContent = '키 넣기 ›'; c.className = 'chip warn'; }
 }
+function openSettings(){
+  const d = $('settings'); d.open = true;
+  d.scrollIntoView({behavior:'smooth', block:'start'});
+  if (!inApp() && !hasKey()) setTimeout(() => $(cfg.engine === 'gemini' ? 'gkey' : 'key').focus(), 400);
+}
+$('chip').addEventListener('click', openSettings);
 if (window.claude && typeof window.claude.use === 'function') {
   window.claude.use('sample').then(async s => {
     if (s) { S.sample = s; try { S.sampleImg = !!(await s.limits()).images; } catch(e) { S.sampleImg = false; } }
     updateEngine();
   });
   window.claude.use('tts').then(t => { S.tts = t; });
-} else updateEngine();
-setTimeout(() => { if (!S.sample) { updateEngine(); if (!cfg.key) $('settings').open = true; } }, 2500);
+}
+updateEngine();
 
 // ---------- speech ----------
 function pickVoice(){
   if (!('speechSynthesis' in window)) return;
-  const v = speechSynthesis.getVoices();
-  S.koVoice = v.find(x => /ko[-_]KR/i.test(x.lang)) || null;
+  S.koVoice = speechSynthesis.getVoices().find(x => /ko[-_]KR/i.test(x.lang)) || null;
 }
-if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+if (!APP && 'speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
 function unlockSpeech(){
   if (APP) return;
   try { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch(e) {}
 }
-const APP = !!window.AndroidBridge;          // running inside the Android app
 const ttsWait = {}; let ttsSeq = 0;
 window.__ttsDone = id => { const f = ttsWait[id]; if (f) { delete ttsWait[id]; f(); } };
 function say1(text){
   return new Promise(res => {
     let done = false; const fin = () => { if (!done) { done = true; res(); } };
-    setTimeout(fin, Math.max(4000, text.length * 260 / cfg.rate)); // guard against missing onend
+    setTimeout(fin, Math.max(4000, text.length * 260 / cfg.rate)); // guard against a missing "done" event
     if (APP) {
       const id = 'u' + (++ttsSeq); ttsWait[id] = fin;
       try { window.AndroidBridge.speak(text, cfg.rate, id); } catch(e) { fin(); }
@@ -272,21 +318,39 @@ const PROMPT = `사진 속 시험 문제를 모두 풀어 주세요. 유형은 �
 {"found":true,"problems":[{"no":"문항 번호(없으면 빈 문자열)","type":"객관식|주관식|서술형","choice":3,"choices":5,"answer":"화면에 보여줄 정답","spoken":"소리 내어 읽을 짧은 문장. 예: 18번, 정답 3번","explanation":"풀이 근거 2~3문장"}]}
 - spoken은 서술형이라도 핵심만 2문장 이내. 수식과 기호는 읽기 쉽게 한국어로 풀어 쓰기(예: x² → 엑스 제곱).`;
 
+function apiError(res, j){
+  const m = (j && j.error && j.error.message) || ('HTTP ' + res.status);
+  const e = new Error(res.status === 429 ? '사용 한도 초과 — 잠시 후 다시' : (res.status === 400 || res.status === 401 || res.status === 403) && /key|API_KEY|auth/i.test(m) ? '키가 올바르지 않아요' : m);
+  e.status = res.status; return e;
+}
 async function askModel(blob){
-  if (S.sample && S.sampleImg) {
+  if (inApp()) {
     const r = await S.sample(PROMPT, {images:[blob], modelTier:'default', cache:false});
     return r.text;
   }
-  if (!cfg.key) throw new Error('설정에서 API 키를 넣어 주세요');
+  if (!hasKey()) { openSettings(); throw new Error('설정에서 API 키를 넣어 주세요'); }
+  const b64 = await toB64(blob);
+  if (cfg.engine === 'gemini') {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(cfg.gmodel) + ':generateContent', {
+      method:'POST', headers:{'content-type':'application/json', 'x-goog-api-key':cfg.gkey},
+      body: JSON.stringify({contents:[{role:'user', parts:[{inline_data:{mime_type:'image/jpeg', data:b64}}, {text:PROMPT}]}],
+        generationConfig:{responseMimeType:'application/json', temperature:0.2}})
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw apiError(res, j);
+    const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
+    const text = parts.filter(p => !p.thought).map(p => p.text || '').join('');
+    if (!text) throw new Error(j.promptFeedback && j.promptFeedback.blockReason ? '응답이 차단됐어요' : '빈 응답이에요');
+    return text;
+  }
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method:'POST',
     headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
     body: JSON.stringify({model:cfg.model, max_tokens:2000, messages:[{role:'user', content:[
-      {type:'image', source:{type:'base64', media_type:'image/jpeg', data: await toB64(blob)}},
-      {type:'text', text:PROMPT}]}]})
+      {type:'image', source:{type:'base64', media_type:'image/jpeg', data:b64}}, {type:'text', text:PROMPT}]}]})
   });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
+  if (!res.ok) throw apiError(res, j);
   return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
 }
 function parse(text){
@@ -304,15 +368,14 @@ async function solve(blob){
     render(data.problems);
     const spoken = data.problems.map(p => String(p.spoken || p.answer || '')).filter(Boolean).join('. ');
     S.spokenText = spoken; $('replay').disabled = !spoken;
-    setStatus(`${data.problems.length}문제 풀이 완료`);
+    setStatus(`${data.problems.length}문제 풀이 완료` + (S.frozen ? ' — 다시 촬영하려면 누르세요' : ''));
     sayRepeat(spoken);
     return true;
   } catch(e) {
-    const msg = (e && (e.message || e.code)) || '오류';
-    setStatus('실패: ' + msg);
-    if (e && e.code === 'rate_limited') await sleep(5000);
+    setStatus('실패: ' + ((e && (e.message || e.code)) || '오류'));
+    if ((e && e.status === 429) || (e && e.code === 'rate_limited')) S.backoff = Date.now() + 30000;
     return false;
-  } finally { S.busy = false; $('vf').classList.remove('busy'); }
+  } finally { S.busy = false; $('vf').classList.remove('busy'); updateUI(); }
 }
 
 // ---------- rendering ----------
@@ -322,7 +385,7 @@ function render(list){
     const q = document.createElement('div'); q.className = 'q';
     const h = document.createElement('div'); h.className = 'qh';
     const no = document.createElement('span'); no.className = 'qno'; no.textContent = p.no ? `${p.no}번` : '문제';
-    const tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = p.type || '';
+    const tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = String(p.type || '');
     h.append(no, tg); q.append(h);
     const ch = parseInt(p.choice, 10);
     if (p.type === '객관식' && ch >= 1) {
@@ -346,72 +409,130 @@ function render(list){
   }
 }
 function setStatus(t){ $('status').textContent = t; }
+
+// ---------- UI state ----------
+function updateUI(){
+  const auto = cfg.mode === 'auto', b = $('mainBtn'), vf = $('vf');
+  $('modeTap').setAttribute('aria-pressed', String(!auto));
+  $('modeAuto').setAttribute('aria-pressed', String(auto));
+  vf.classList.toggle('live', S.cam && !S.frozen);
+  vf.classList.toggle('camon', S.cam);
+  vf.classList.toggle('frozen', S.frozen);
+  $('offBtn').hidden = !S.cam;
+  $('ring').classList.toggle('hide', !(S.cam && auto));
+  b.classList.toggle('stop', S.cam && auto);
+  if (!S.cam) b.textContent = auto ? '자동 스캔 시작' : '카메라 켜기';
+  else if (auto) b.textContent = '스캔 정지';
+  else b.textContent = S.frozen ? '다시 촬영' : '멈추고 풀기';
+  $('camNote').textContent = auto
+    ? '문제 위로 천천히 지나가면 ' + cfg.interval + '초마다 자동 촬영해요. 화면이 바뀌었을 때만 풀고, 흔들린 사진은 건너뛰어요.'
+    : '문제를 화면에 맞추고 버튼이나 화면을 누르면 그 순간을 멈춰서 풀어요.';
+}
 function restartRing(){
   const r = $('ring'); r.style.setProperty('--iv', cfg.interval + 's');
-  r.classList.remove('run'); void r.getBoundingClientRect(); if (S.running) r.classList.add('run');
+  r.classList.remove('run'); void r.getBoundingClientRect(); if (S.cam && cfg.mode === 'auto') r.classList.add('run');
 }
+function flash(){ const f = $('flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+function showShot(blob){
+  if (S.shotUrl) URL.revokeObjectURL(S.shotUrl);
+  S.shotUrl = URL.createObjectURL(blob);
+  $('shot').src = S.shotUrl; $('shot').hidden = false; $('vf').classList.add('shot');
+}
+function hideShot(){ $('shot').hidden = true; $('vf').classList.remove('shot'); }
 
-// ---------- live scan loop ----------
+// ---------- camera ----------
+async function startCam(){
+  unlockSpeech();
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
+    S.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1440}}, audio:false});
+  } catch(e) {
+    setStatus('카메라를 쓸 수 없어요');
+    $('camNote').textContent = APP
+      ? '카메라 권한이 꺼져 있어요. 설정 > 애플리케이션 > 스캔 풀이 > 권한에서 카메라를 허용한 뒤 다시 켜 주세요.'
+      : '이 화면에서는 실시간 카메라가 막혀 있어요. "사진 올리기"로 한 장씩 풀 수 있어요.';
+    return;
+  }
+  const v = $('video'); v.srcObject = S.stream;
+  try { await v.play(); } catch(e) {}
+  S.cam = true; S.frozen = false; S.lastSig = null; hideShot();
+  if (cfg.mode === 'auto') { startTimer(); setStatus(`${cfg.interval}초마다 자동 촬영 중`); }
+  else setStatus('문제를 맞추고 누르세요');
+  updateUI();
+}
+function stopCam(){
+  clearInterval(S.timer); S.timer = null;
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+  S.stream = null; S.cam = false; S.frozen = false; hideShot();
+  $('ring').classList.remove('run'); setStatus('꺼짐'); updateUI();
+}
+function startTimer(){
+  clearInterval(S.timer); S.timer = setInterval(tick, cfg.interval * 1000); restartRing();
+}
+async function freezeAndSolve(){
+  const v = $('video'), w = v.videoWidth, h = v.videoHeight;
+  if (!w) { setStatus('카메라 준비 중…'); return; }
+  const blob = await toJpeg(v, w, h);
+  flash(); showShot(blob); S.frozen = true; updateUI();
+  await solve(blob);
+}
+function unfreeze(){
+  S.frozen = false; hideShot(); stopSpeech(); setStatus('문제를 맞추고 누르세요'); updateUI();
+}
 async function tick(){
-  if (!S.running) return;
+  if (!S.cam || cfg.mode !== 'auto') return;
   restartRing();
-  if (S.busy) return;
+  if (S.busy || Date.now() < S.backoff) return;
   const v = $('video'), w = v.videoWidth, h = v.videoHeight;
   if (!w) return;
   const a = signature(v); await sleep(220); const b = signature(v);
   if (diff(a, b) > 9) { setStatus('흔들림 — 멈추면 촬영'); return; }
   if (S.lastSig && diff(b, S.lastSig) < 7) { setStatus('같은 화면 — 다음 문제로 이동하세요'); return; }
-  $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
+  flash();
   const blob = await toJpeg(v, w, h);
   S.lastSig = b;
   await solve(blob);
 }
-async function start(){
+function mainAction(){
   unlockSpeech();
-  if (S.running) return stop();
-  try {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
-    S.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1440}}, audio:false});
-  } catch(e) {
-    setStatus('여기서는 실시간 카메라를 쓸 수 없어요');
-    $('camNote').textContent = APP
-      ? '카메라 권한이 꺼져 있어요. 설정 > 애플리케이션 > 스캔 풀이 > 권한에서 카메라를 허용한 뒤 다시 시작하세요.'
-      : '이 화면에서는 카메라 실시간 접근이 막혀 있어요. "사진 찍기"를 쓰거나, 이 HTML 파일을 휴대폰 브라우저(https)에서 열면 2초 자동 스캔이 됩니다.';
-    return;
-  }
-  const v = $('video'); v.srcObject = S.stream; $('shot').hidden = true;
-  try { await v.play(); } catch(e) {}
-  S.running = true; S.lastSig = null;
-  $('vf').classList.add('live'); $('vf').classList.remove('shot');
-  $('startBtn').textContent = '스캔 정지'; $('startBtn').classList.add('stop');
-  setStatus(`${cfg.interval}초마다 자동 촬영 중`);
-  S.timer = setInterval(tick, cfg.interval * 1000); restartRing();
+  if (!S.cam) return startCam();
+  if (cfg.mode === 'auto') return stopCam();
+  if (S.frozen) return unfreeze();
+  if (!S.busy) freezeAndSolve();
 }
-function stop(){
-  S.running = false; clearInterval(S.timer);
-  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
-  S.stream = null; $('vf').classList.remove('live'); $('ring').classList.remove('run');
-  $('startBtn').textContent = '자동 스캔 시작'; $('startBtn').classList.remove('stop');
-  setStatus('정지됨');
+function setMode(m){
+  if (cfg.mode === m) return;
+  cfg.mode = m; save();
+  clearInterval(S.timer); S.timer = null;
+  if (S.frozen) unfreeze();
+  if (S.cam) {
+    if (m === 'auto') { S.lastSig = null; startTimer(); setStatus(`${cfg.interval}초마다 자동 촬영 중`); }
+    else { $('ring').classList.remove('run'); setStatus('문제를 맞추고 누르세요'); }
+  }
+  updateUI();
 }
 
 // ---------- events ----------
-$('startBtn').addEventListener('click', start);
-$('interval').addEventListener('change', () => { if (S.running) { clearInterval(S.timer); S.timer = setInterval(tick, cfg.interval * 1000); setStatus(`${cfg.interval}초마다 자동 촬영 중`); } });
+$('mainBtn').addEventListener('click', mainAction);
+$('vf').addEventListener('click', e => { if (S.cam && cfg.mode === 'tap' && !e.target.closest('button')) mainAction(); });
+$('offBtn').addEventListener('click', e => { e.stopPropagation(); stopCam(); });
+$('modeTap').addEventListener('click', () => setMode('tap'));
+$('modeAuto').addEventListener('click', () => setMode('auto'));
 $('replay').addEventListener('click', () => { unlockSpeech(); if (S.spokenText) sayRepeat(S.spokenText); });
 $('file').addEventListener('change', async ev => {
   const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
   if (!f) return;
-  unlockSpeech(); if (S.running) stop();
-  const url = URL.createObjectURL(f), img = $('shot');
-  img.src = url; img.hidden = false; $('vf').classList.add('shot');
+  unlockSpeech(); if (S.cam) stopCam();
   try {
     const bmp = await createImageBitmap(f);
     const blob = await toJpeg(bmp, bmp.width, bmp.height);
+    showShot(blob);
     await solve(blob);
   } catch(e) { setStatus('사진을 열지 못했어요'); }
 });
-document.addEventListener('visibilitychange', () => { if (document.hidden && S.running) stop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.cam) stopCam(); });
+updateUI();
+setTimeout(() => { if (!inApp() && !hasKey()) setStatus('먼저 오른쪽 위 "키 넣기"를 눌러 주세요'); }, 2500);
 }
 </script>
 </body>
