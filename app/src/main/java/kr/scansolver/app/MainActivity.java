@@ -147,6 +147,18 @@ public class MainActivity extends Activity {
             tts.speak(text, 0 /* QUEUE_FLUSH */, null, id);
         }
 
+        /** lang: "ko", "en-US" or "en-GB". English text is read by the engine's native English voice. */
+        @JavascriptInterface
+        public void speakLang(String text, float rate, String id, String lang) {
+            if (!ttsReady || text == null) { notifyDone(id); return; }
+            Locale loc = "en-GB".equals(lang) ? Locale.UK : "en-US".equals(lang) ? Locale.US : Locale.KOREAN;
+            int r = tts.setLanguage(loc);
+            if (r < 0 && loc == Locale.UK) r = tts.setLanguage(Locale.US);
+            if (r < 0) tts.setLanguage(Locale.KOREAN);
+            tts.setSpeechRate(rate);
+            tts.speak(text, 0 /* QUEUE_FLUSH */, null, id);
+        }
+
         @JavascriptInterface
         public void stop() {
             if (tts != null) tts.stop();

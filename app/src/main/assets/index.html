@@ -172,6 +172,7 @@ button.chip{min-height:36px;font:500 13px/1 "IBM Plex Sans KR",sans-serif;backgr
      <label>자동 간격<select id="interval"><option value="1.5">1.5초</option><option value="2">2초</option><option value="3">3초</option><option value="4">4초</option></select></label>
      <label>말 속도<select id="rate"><option value="0.8">느리게</option><option value="1">보통</option><option value="1.25">빠르게</option></select></label>
     </div>
+    <label>영어 읽는 목소리<select id="enVoice"><option value="en-US">미국 원어민</option><option value="en-GB">영국 원어민</option><option value="off">한국어 음성으로 읽기</option></select></label>
    </div>
   </details>
  </section>
@@ -198,7 +199,7 @@ const S = {cam:false, frozen:false, busy:false, stream:null, timer:null, lastSig
   sample:null, sampleImg:false, tts:null, spokenText:'', speakToken:0, history:[], koVoice:null, shotUrl:null};
 
 // ---------- settings ----------
-const cfg = {repeat:5, interval:2, rate:1, mode:'tap', engine:'gemini', gkey:'', gmodel:'gemini-3.5-flash', key:'', model:'claude-sonnet-5-5'};
+const cfg = {repeat:5, interval:2, rate:1, enVoice:'en-US', mode:'tap', engine:'gemini', gkey:'', gmodel:'gemini-3.5-flash', key:'', model:'claude-sonnet-5-5'};
 try {
   const saved = JSON.parse(localStorage.getItem('scanSolverCfg') || '{}');
   if (saved.key && !saved.engine) saved.engine = 'claude';
@@ -206,7 +207,7 @@ try {
 } catch(e) {}
 const save = () => { try { localStorage.setItem('scanSolverCfg', JSON.stringify(cfg)); } catch(e) {} };
 $('repeat').innerHTML = [1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n}번</option>`).join('');
-const FIELDS = {repeat:'repeat', interval:'interval', rate:'rate', engineSel:'engine', gkey:'gkey', gmodel:'gmodel', key:'key', model:'model'};
+const FIELDS = {enVoice:'enVoice', repeat:'repeat', interval:'interval', rate:'rate', engineSel:'engine', gkey:'gkey', gmodel:'gmodel', key:'key', model:'model'};
 const NUM = new Set(['repeat','interval','rate']);
 for (const [id, k] of Object.entries(FIELDS)) {
   $(id).value = String(cfg[k]);
@@ -255,20 +256,50 @@ function unlockSpeech(){
 }
 const ttsWait = {}; let ttsSeq = 0;
 window.__ttsDone = id => { const f = ttsWait[id]; if (f) { delete ttsWait[id]; f(); } };
-function say1(text){
+// Split text into Korean and English runs so English is read by a native English voice.
+const EN_RUN = /[A-Za-z][A-Za-z0-9'’\-]*(?:[\s,.;:!?"“”()]+[A-Za-z0-9][A-Za-z0-9'’\-]*)*[.!?"”)]?/g;
+function segments(text){
+  if (cfg.enVoice === 'off') return [{t:text, en:false}];
+  const out = []; let last = 0, m;
+  EN_RUN.lastIndex = 0;
+  while ((m = EN_RUN.exec(text))) {
+    if (m.index > last) out.push({t:text.slice(last, m.index), en:false});
+    out.push({t:m[0], en:true}); last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push({t:text.slice(last), en:false});
+  // merge whitespace/punctuation-only Korean bits into neighbours
+  return out.filter(s => /[\p{L}\p{N}]/u.test(s.t));
+}
+async function say1(text){
+  for (const s of segments(text)) await sayPart(s.t.trim(), s.en);
+}
+function sayPart(text, en){
+  const lang = en ? cfg.enVoice : 'ko';
   return new Promise(res => {
     let done = false; const fin = () => { if (!done) { done = true; res(); } };
-    setTimeout(fin, Math.max(4000, text.length * 260 / cfg.rate)); // guard against a missing "done" event
+    setTimeout(fin, Math.max(3000, text.length * 260 / cfg.rate)); // guard against a missing "done" event
     if (APP) {
       const id = 'u' + (++ttsSeq); ttsWait[id] = fin;
-      try { window.AndroidBridge.speak(text, cfg.rate, id); } catch(e) { fin(); }
+      try {
+        if (window.AndroidBridge.speakLang) window.AndroidBridge.speakLang(text, cfg.rate, id, lang);
+        else window.AndroidBridge.speak(text, cfg.rate, id);
+      } catch(e) { fin(); }
     } else if ('speechSynthesis' in window) {
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = 'ko-KR'; u.rate = cfg.rate; if (S.koVoice) u.voice = S.koVoice;
+      u.rate = cfg.rate;
+      if (en) { u.lang = lang; const v = pickEn(lang); if (v) u.voice = v; }
+      else { u.lang = 'ko-KR'; if (S.koVoice) u.voice = S.koVoice; }
       u.onend = fin; u.onerror = fin; speechSynthesis.speak(u);
-    } else if (S.tts) { S.tts.speak(text, {rate:cfg.rate}).then(fin, fin); }
+    } else if (S.tts) { S.tts.speak(text, {rate:cfg.rate, language: en ? 'en' : 'ko'}).then(fin, fin); }
     else fin();
   });
+}
+function pickEn(lang){
+  try {
+    const vs = speechSynthesis.getVoices(), want = lang.replace('_', '-').toLowerCase();
+    return vs.find(v => v.lang.replace('_', '-').toLowerCase() === want && /natural|neural|premium|enhanced/i.test(v.name))
+      || vs.find(v => v.lang.replace('_', '-').toLowerCase() === want) || vs.find(v => /^en/i.test(v.lang)) || null;
+  } catch(e) { return null; }
 }
 function stopSpeech(){
   S.speakToken++;
@@ -316,7 +347,7 @@ const PROMPT = `사진 속 시험 문제를 모두 풀어 주세요. 유형은 �
 - 객관식은 choice에 정답 선택지 번호(① → 1)를 정수로, choices에 선택지 개수를 적기.
 - 아래 JSON 하나만 출력하고 다른 글은 쓰지 말 것.
 {"found":true,"problems":[{"no":"문항 번호(없으면 빈 문자열)","type":"객관식|주관식|서술형","choice":3,"choices":5,"answer":"화면에 보여줄 정답","spoken":"소리 내어 읽을 짧은 문장. 예: 18번, 정답 3번","explanation":"풀이 근거 2~3문장"}]}
-- spoken은 서술형이라도 핵심만 2문장 이내. 수식과 기호는 읽기 쉽게 한국어로 풀어 쓰기(예: x² → 엑스 제곱).`;
+- spoken은 서술형이라도 핵심만 2문장 이내. 번호와 설명은 한국어로 쓰되, 영어 단어·문장은 한글로 옮기지 말고 영어 원문 그대로 쓰기(원어민 음성으로 읽음). 예: "19번, 정답은 He has lived here since 2010." 수식과 기호는 한국어로 풀어 쓰기(예: x² → 엑스 제곱).`;
 
 function apiError(res, j){
   const m = (j && j.error && j.error.message) || ('HTTP ' + res.status);
@@ -366,7 +397,7 @@ async function solve(blob){
       setStatus('문제를 찾지 못함' + (data.reason ? ' — ' + data.reason : '')); return false;
     }
     render(data.problems);
-    const spoken = data.problems.map(p => String(p.spoken || p.answer || '')).filter(Boolean).join('. ');
+    const spoken = data.problems.map(p => String(p.spoken || p.answer || '').trim()).filter(Boolean).map(t => /[.!?。]$/.test(t) ? t : t + '.').join(' ');
     S.spokenText = spoken; $('replay').disabled = !spoken;
     setStatus(`${data.problems.length}문제 풀이 완료` + (S.frozen ? ' — 다시 촬영하려면 누르세요' : ''));
     sayRepeat(spoken);
