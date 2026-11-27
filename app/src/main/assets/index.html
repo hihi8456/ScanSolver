@@ -154,16 +154,10 @@ button.chip{min-height:36px;font:500 13px/1 "IBM Plex Sans KR",sans-serif;backgr
    <summary>설정</summary>
    <div class="form">
     <div class="keys" id="keyArea">
-     <label>풀이 엔진<select id="engineSel"><option value="gemini">Gemini — 무료 키</option><option value="claude">Claude — 유료 키</option></select></label>
-     <div class="keys" id="gBox">
-      <label>Gemini API 키 <input id="gkey" type="password" autocomplete="off" placeholder="AIza…"></label>
-      <p class="note">aistudio.google.com → Get API key에서 무료 발급(카드 등록 없음). 무료 등급은 보낸 사진을 구글이 서비스 개선에 쓸 수 있고, 하루 사용 횟수 제한이 있어요.</p>
-      <label>모델<select id="gmodel"><option value="gemini-3.5-flash">Gemini 3.5 Flash (권장)</option><option value="gemini-3.1-flash-lite">Gemini 3.1 Flash-Lite (더 빠름)</option><option value="gemini-3-flash-preview">Gemini 3 Flash</option></select></label>
-     </div>
      <div class="keys" id="cBox">
       <label>Anthropic API 키 <input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-      <p class="note">console.anthropic.com에서 발급, 크레딧 충전 필요.</p>
-      <label>모델<select id="model"><option value="claude-sonnet-5-5">Sonnet 5.5 (빠름)</option><option value="claude-opus-5-5">Opus 5.5 (정확)</option><option value="claude-haiku-5-5">Haiku 5.5 (저렴)</option></select></label>
+      <p class="note">console.anthropic.com → API 키 받기. 크레딧 충전 필요.</p>
+      <label>모델<select id="model"><option value="claude-opus-5-5">Opus 5.5 — 가장 정확 (권장)</option><option value="claude-sonnet-5-5">Sonnet 5.5 — 빠르고 저렴</option></select></label>
      </div>
      <p class="note">키는 이 휴대폰에만 저장돼요.</p>
     </div>
@@ -199,15 +193,17 @@ const S = {cam:false, frozen:false, busy:false, stream:null, timer:null, lastSig
   sample:null, sampleImg:false, tts:null, spokenText:'', speakToken:0, history:[], koVoice:null, shotUrl:null};
 
 // ---------- settings ----------
-const cfg = {repeat:5, interval:2, rate:1, enVoice:'en-US', mode:'tap', engine:'gemini', gkey:'', gmodel:'gemini-3.5-flash', key:'', model:'claude-sonnet-5-5'};
+const cfg = {repeat:5, interval:2, rate:1, enVoice:'en-US', mode:'tap', engine:'claude', key:'', model:'claude-opus-5-5'};
 try {
   const saved = JSON.parse(localStorage.getItem('scanSolverCfg') || '{}');
-  if (saved.key && !saved.engine) saved.engine = 'claude';
+  if (saved.v !== 2 || saved.model !== 'claude-sonnet-5-5') saved.model = 'claude-opus-5-5'; // v1.3: start everyone on Opus once
+  saved.v = 2;
   Object.assign(cfg, saved);
+  cfg.engine = 'claude';
 } catch(e) {}
 const save = () => { try { localStorage.setItem('scanSolverCfg', JSON.stringify(cfg)); } catch(e) {} };
 $('repeat').innerHTML = [1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n}번</option>`).join('');
-const FIELDS = {enVoice:'enVoice', repeat:'repeat', interval:'interval', rate:'rate', engineSel:'engine', gkey:'gkey', gmodel:'gmodel', key:'key', model:'model'};
+const FIELDS = {enVoice:'enVoice', repeat:'repeat', interval:'interval', rate:'rate', key:'key', model:'model'};
 const NUM = new Set(['repeat','interval','rate']);
 for (const [id, k] of Object.entries(FIELDS)) {
   $(id).value = String(cfg[k]);
@@ -219,20 +215,18 @@ for (const [id, k] of Object.entries(FIELDS)) {
 
 // ---------- engine ----------
 const inApp = () => S.sample && S.sampleImg;   // Claude artifact: no key needed
-const hasKey = () => cfg.engine === 'gemini' ? !!cfg.gkey : !!cfg.key;
+const hasKey = () => !!cfg.key;
 function updateEngine(){
   const c = $('chip');
   $('keyArea').hidden = !!inApp();
-  $('gBox').hidden = cfg.engine !== 'gemini';
-  $('cBox').hidden = cfg.engine !== 'claude';
   if (inApp()) { c.textContent = 'Claude 연결됨'; c.className = 'chip on'; }
-  else if (hasKey()) { c.textContent = cfg.engine === 'gemini' ? 'Gemini 무료' : 'Claude API'; c.className = 'chip on'; }
+  else if (hasKey()) { c.textContent = cfg.model === 'claude-opus-5-5' ? 'Claude Opus' : 'Claude Sonnet'; c.className = 'chip on'; }
   else { c.textContent = '키 넣기 ›'; c.className = 'chip warn'; }
 }
 function openSettings(){
   const d = $('settings'); d.open = true;
   d.scrollIntoView({behavior:'smooth', block:'start'});
-  if (!inApp() && !hasKey()) setTimeout(() => $(cfg.engine === 'gemini' ? 'gkey' : 'key').focus(), 400);
+  if (!inApp() && !hasKey()) setTimeout(() => $('key').focus(), 400);
 }
 $('chip').addEventListener('click', openSettings);
 if (window.claude && typeof window.claude.use === 'function') {
@@ -361,23 +355,10 @@ async function askModel(blob){
   }
   if (!hasKey()) { openSettings(); throw new Error('설정에서 API 키를 넣어 주세요'); }
   const b64 = await toB64(blob);
-  if (cfg.engine === 'gemini') {
-    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(cfg.gmodel) + ':generateContent', {
-      method:'POST', headers:{'content-type':'application/json', 'x-goog-api-key':cfg.gkey},
-      body: JSON.stringify({contents:[{role:'user', parts:[{inline_data:{mime_type:'image/jpeg', data:b64}}, {text:PROMPT}]}],
-        generationConfig:{responseMimeType:'application/json', temperature:0.2}})
-    });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) throw apiError(res, j);
-    const parts = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || [];
-    const text = parts.filter(p => !p.thought).map(p => p.text || '').join('');
-    if (!text) throw new Error(j.promptFeedback && j.promptFeedback.blockReason ? '응답이 차단됐어요' : '빈 응답이에요');
-    return text;
-  }
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method:'POST',
     headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body: JSON.stringify({model:cfg.model, max_tokens:2000, messages:[{role:'user', content:[
+    body: JSON.stringify({model:cfg.model, max_tokens:4000, messages:[{role:'user', content:[
       {type:'image', source:{type:'base64', media_type:'image/jpeg', data:b64}}, {type:'text', text:PROMPT}]}]})
   });
   const j = await res.json().catch(() => ({}));
