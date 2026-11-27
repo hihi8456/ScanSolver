@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1b1f">
+<title>스캔 풀이</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@500;700;800&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a quiet exam-room tool — fast, legible, no decoration
+   IDEA: the OMR answer sheet (빨간 줄 답안지) — answers appear as filled bubbles
+   PICTURE: live viewfinder with scan line + countdown, then the marked OMR row
+   COLOUR and TYPE: paper white, OMR red, pencil black; Gothic A1 + IBM Plex Sans KR
+   LAYOUT: one phone column; viewfinder | answer sheet side by side above 900px */
+:root{color-scheme:light dark;
+ --bg:light-dark(#fbfaf7,#141215);--paper:light-dark(#ffffff,#1d1a1e);--ink:light-dark(#1b1b1f,#f1eee9);
+ --mut:light-dark(#6b6670,#a49ea6);--red:light-dark(#d32a3a,#ff5a69);--redsoft:light-dark(#fbe6e8,#3a1a1f);
+ --line:light-dark(#efc9cd,#4a2a30);--ok:light-dark(#127a4a,#4fd391)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1,h2,.big{font-family:"Gothic A1",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:16px max(4vw,14px) 40px;display:grid;gap:18px}
+@media(min-width:900px){.wrap{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.top{grid-column:1/-1}}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:30px;line-height:1.05;margin:0;font-weight:800;letter-spacing:-.02em}
+h1 span{color:var(--red)}
+.chip{font-size:13px;padding:5px 11px;border-radius:99px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+.chip.on{color:var(--ok);border-color:currentColor}
+.chip.warn{color:var(--red);border-color:currentColor}
+/* viewfinder */
+.vf{position:relative;aspect-ratio:3/4;max-height:68vh;width:100%;border-radius:18px;overflow:hidden;background:#0d0c0e;margin:0 auto}
+@media(min-width:900px){.vf{max-height:72vh}}
+.vf video,.vf img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.vf .corner{position:absolute;width:44px;height:44px;border:4px solid #fff;opacity:.85}
+.c1{top:16px;left:16px;border-right:0!important;border-bottom:0!important;border-radius:10px 0 0 0}
+.c2{top:16px;right:16px;border-left:0!important;border-bottom:0!important;border-radius:0 10px 0 0}
+.c3{bottom:16px;left:16px;border-right:0!important;border-top:0!important;border-radius:0 0 0 10px}
+.c4{bottom:16px;right:16px;border-left:0!important;border-top:0!important;border-radius:0 0 10px 0}
+.scan{position:absolute;left:6%;right:6%;height:3px;background:var(--red);box-shadow:0 0 18px 4px rgba(255,60,80,.55);top:12%;opacity:0}
+.vf.live .scan{opacity:1;animation:sweep 2s ease-in-out infinite alternate}
+@keyframes sweep{to{top:86%}}
+.vf.busy .scan{animation-duration:.6s;background:#fff;box-shadow:0 0 18px 4px rgba(255,255,255,.5)}
+.idle{position:absolute;inset:0;display:grid;place-content:center;text-align:center;color:#d9d4dc;padding:24px;gap:10px}
+.idle svg{margin:0 auto}
+.vf.live .idle,.vf.shot .idle{display:none}
+.hud{position:absolute;left:12px;right:12px;bottom:12px;display:flex;align-items:center;gap:10px;background:rgba(15,13,16,.72);color:#fff;
+ border-radius:12px;padding:9px 12px;font-size:14px;backdrop-filter:blur(6px)}
+.ring{flex:none;width:26px;height:26px}
+.ring circle{fill:none;stroke-width:3.5}
+.ring .bgc{stroke:rgba(255,255,255,.25)}
+.ring .fg{stroke:#fff;stroke-dasharray:63;stroke-dashoffset:63;transform:rotate(-90deg);transform-origin:50% 50%}
+.ring.run .fg{animation:fill var(--iv,2s) linear forwards}
+@keyframes fill{to{stroke-dashoffset:0}}
+.flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.flash.go{animation:fl .35s ease-out}
+@keyframes fl{0%{opacity:.7}100%{opacity:0}}
+/* controls */
+.ctl{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;margin-top:12px}
+button,.btn{font:600 16px/1 "IBM Plex Sans KR",sans-serif;min-height:52px;border-radius:14px;border:0;cursor:pointer;
+ display:flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;color:var(--ink);background:var(--paper);
+ box-shadow:inset 0 0 0 1.5px var(--line)}
+button.primary{background:var(--red);color:#fff;box-shadow:none;font-size:18px}
+button.primary.stop{background:var(--ink);color:var(--bg)}
+button:focus-visible,.btn:focus-within,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.btn input{position:absolute;width:1px;height:1px;opacity:0}
+.btn{position:relative}
+.note{font-size:13px;color:var(--mut);margin:8px 2px 0}
+/* answer sheet */
+.sheet{background:var(--paper);border-radius:18px;box-shadow:inset 0 0 0 1.5px var(--line);overflow:hidden}
+.sheet header{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:14px 16px;background:var(--redsoft);
+ border-bottom:1.5px solid var(--line);color:var(--red)}
+.sheet header h2{margin:0;font-size:18px}
+.sheet header button{min-height:40px;font-size:14px;background:var(--paper)}
+.empty{padding:34px 18px;text-align:center;color:var(--mut)}
+.q{padding:16px;border-bottom:1.5px solid var(--line);display:grid;gap:10px}
+.q:last-child{border-bottom:0}
+.qh{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.qno{font:800 26px/1 "Gothic A1",sans-serif;color:var(--red)}
+.tag{font-size:13px;padding:3px 9px;border-radius:6px;background:var(--redsoft);color:var(--red);font-weight:600}
+.bub{display:flex;gap:10px;flex-wrap:wrap}
+.bub span{width:42px;height:54px;border-radius:50%/40%;border:2px solid var(--red);display:grid;place-content:center;
+ font:700 17px/1 "Gothic A1",sans-serif;color:var(--red)}
+.bub span.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.ans{font:700 clamp(20px,5vw,26px)/1.3 "Gothic A1",sans-serif;padding:10px 12px;border-radius:10px;
+ background:repeating-linear-gradient(transparent 0 33px,var(--line) 33px 35px);overflow-wrap:anywhere}
+.ans.small{font-size:17px;font-weight:600;line-height:35px;padding-top:0}
+.exp{font-size:15px;color:var(--mut);margin:0}
+.speak{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--red);font-weight:600;padding:10px 16px;
+ border-top:1.5px solid var(--line)}
+.dots{display:flex;gap:5px}.dots i{width:10px;height:10px;border-radius:50%;border:2px solid var(--red)}
+.dots i.on{background:var(--red)}
+/* settings + history */
+details{background:var(--paper);border-radius:14px;box-shadow:inset 0 0 0 1.5px var(--line);margin-top:14px}
+summary{cursor:pointer;padding:14px 16px;font-weight:600;min-height:48px}
+.form{padding:0 16px 16px;display:grid;gap:14px}
+label{display:grid;gap:6px;font-size:14px;color:var(--mut)}
+input,select{font:16px "IBM Plex Sans KR",sans-serif;padding:11px 12px;border-radius:10px;border:1.5px solid var(--line);
+ background:var(--bg);color:var(--ink);min-height:46px;width:100%}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.hist{list-style:none;margin:0;padding:0 16px 14px;display:grid;gap:6px}
+.hist li{display:flex;justify-content:space-between;gap:10px;font-size:14px;border-bottom:1px dashed var(--line);padding:6px 0}
+.hist time{color:var(--mut);white-space:nowrap}
+@media(prefers-reduced-motion:reduce){.vf.live .scan{animation:none;top:50%}.flash.go{animation:none}}
+</style>
+</head>
+<body>
+<main class="wrap">
+ <div class="top">
+  <h1>스캔 <span>풀이</span></h1>
+  <span class="chip" id="engine">연결 확인 중…</span>
+ </div>
+
+ <section>
+  <div class="vf" id="vf">
+   <video id="video" playsinline muted></video>
+   <img id="shot" alt="" hidden>
+   <div class="idle">
+    <svg width="72" height="72" viewBox="0 0 72 72" aria-hidden="true"><rect x="8" y="16" width="56" height="42" rx="10" fill="none" stroke="#fff" stroke-width="3"/><circle cx="36" cy="37" r="12" fill="none" stroke="#ff5a69" stroke-width="3"/><rect x="26" y="9" width="20" height="8" rx="3" fill="#fff"/></svg>
+    <div>시작을 누르고 문제 위로<br>카메라를 천천히 지나가세요</div>
+   </div>
+   <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+   <div class="scan"></div>
+   <div class="flash" id="flash"></div>
+   <div class="hud"><svg class="ring" id="ring" viewBox="0 0 26 26"><circle class="bgc" cx="13" cy="13" r="10"/><circle class="fg" cx="13" cy="13" r="10"/></svg><span id="status">대기 중</span></div>
+  </div>
+  <div class="ctl">
+   <button class="primary" id="startBtn">자동 스캔 시작</button>
+   <label class="btn" id="photoBtn">사진 찍기<input type="file" id="file" accept="image/*" capture="environment"></label>
+  </div>
+  <p class="note" id="camNote">2초마다 자동 촬영하고, 화면이 바뀌었을 때만 풀이합니다. 흔들린 사진은 건너뜁니다.</p>
+
+  <details id="settings">
+   <summary>설정</summary>
+   <div class="form">
+    <div class="row">
+     <label>반복 횟수<select id="repeat"></select></label>
+     <label>촬영 간격<select id="interval"><option value="1.5">1.5초</option><option value="2">2초</option><option value="3">3초</option><option value="4">4초</option></select></label>
+     <label>말 속도<select id="rate"><option value="0.8">느리게</option><option value="1">보통</option><option value="1.25">빠르게</option></select></label>
+    </div>
+    <div id="keyBox" hidden>
+     <label>Anthropic API 키 <input id="key" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+     <p class="note">이 기기 브라우저에만 저장됩니다. console.anthropic.com에서 발급.</p>
+     <label>모델<select id="model"><option value="claude-sonnet-5-5">Sonnet 5.5 (빠름)</option><option value="claude-opus-5-5">Opus 5.5 (정확)</option><option value="claude-haiku-5-5">Haiku 5.5 (저렴)</option></select></label>
+    </div>
+   </div>
+  </details>
+ </section>
+
+ <section>
+  <div class="sheet" aria-live="polite">
+   <header><h2>답안</h2><button id="replay" disabled>다시 듣기</button></header>
+   <div id="answers"><div class="empty">아직 푼 문제가 없습니다.<br>객관식 · 주관식 · 서술형 모두 됩니다.</div></div>
+   <div class="speak" id="speak" hidden><span id="speakTxt">읽는 중</span><span class="dots" id="dots"></span></div>
+  </div>
+  <details open>
+   <summary>최근 기록</summary>
+   <ul class="hist" id="hist"><li><span>기록 없음</span></li></ul>
+  </details>
+ </section>
+</main>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const S = {running:false, busy:false, stream:null, timer:null, lastSig:null, sample:null, sampleImg:false, tts:null,
+  spokenText:'', speakToken:0, history:[], koVoice:null};
+
+// ---------- settings ----------
+const cfg = {repeat:5, interval:2, rate:1, key:'', model:'claude-sonnet-5-5'};
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('scanSolverCfg') || '{}')); } catch(e) {}
+const save = () => { try { localStorage.setItem('scanSolverCfg', JSON.stringify(cfg)); } catch(e) {} };
+$('repeat').innerHTML = [1,2,3,4,5,6,7,8,9,10].map(n => `<option value="${n}">${n}번</option>`).join('');
+for (const k of ['repeat','interval','rate','key','model']) {
+  $(k).value = String(cfg[k]);
+  $(k).addEventListener('change', () => { cfg[k] = (k==='key'||k==='model') ? $(k).value.trim() : Number($(k).value); save(); updateEngine(); });
+}
+
+// ---------- engine: Claude in artifact, or own API key ----------
+function updateEngine(){
+  const e = $('engine');
+  if (S.sample && S.sampleImg) { e.textContent = 'Claude 연결됨'; e.className = 'chip on'; $('keyBox').hidden = true; }
+  else if (cfg.key) { e.textContent = 'API 키 사용'; e.className = 'chip on'; $('keyBox').hidden = false; }
+  else { e.textContent = 'API 키 필요'; e.className = 'chip warn'; $('keyBox').hidden = false; }
+}
+if (window.claude && typeof window.claude.use === 'function') {
+  window.claude.use('sample').then(async s => {
+    if (s) { S.sample = s; try { S.sampleImg = !!(await s.limits()).images; } catch(e) { S.sampleImg = false; } }
+    updateEngine();
+  });
+  window.claude.use('tts').then(t => { S.tts = t; });
+} else updateEngine();
+setTimeout(() => { if (!S.sample) { updateEngine(); if (!cfg.key) $('settings').open = true; } }, 2500);
+
+// ---------- speech ----------
+function pickVoice(){
+  if (!('speechSynthesis' in window)) return;
+  const v = speechSynthesis.getVoices();
+  S.koVoice = v.find(x => /ko[-_]KR/i.test(x.lang)) || null;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function unlockSpeech(){
+  if (APP) return;
+  try { if ('speechSynthesis' in window) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } } catch(e) {}
+}
+const APP = !!window.AndroidBridge;          // running inside the Android app
+const ttsWait = {}; let ttsSeq = 0;
+window.__ttsDone = id => { const f = ttsWait[id]; if (f) { delete ttsWait[id]; f(); } };
+function say1(text){
+  return new Promise(res => {
+    let done = false; const fin = () => { if (!done) { done = true; res(); } };
+    setTimeout(fin, Math.max(4000, text.length * 260 / cfg.rate)); // guard against missing onend
+    if (APP) {
+      const id = 'u' + (++ttsSeq); ttsWait[id] = fin;
+      try { window.AndroidBridge.speak(text, cfg.rate, id); } catch(e) { fin(); }
+    } else if ('speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ko-KR'; u.rate = cfg.rate; if (S.koVoice) u.voice = S.koVoice;
+      u.onend = fin; u.onerror = fin; speechSynthesis.speak(u);
+    } else if (S.tts) { S.tts.speak(text, {rate:cfg.rate}).then(fin, fin); }
+    else fin();
+  });
+}
+function stopSpeech(){
+  S.speakToken++;
+  try { if (APP) window.AndroidBridge.stop(); } catch(e) {}
+  try { if (!APP && 'speechSynthesis' in window) speechSynthesis.cancel(); } catch(e) {}
+  try { if (S.tts) S.tts.stop(); } catch(e) {}
+  $('speak').hidden = true;
+}
+async function sayRepeat(text){
+  stopSpeech(); const token = S.speakToken; const n = cfg.repeat;
+  $('speak').hidden = false;
+  for (let i = 0; i < n; i++) {
+    if (token !== S.speakToken) return;
+    $('speakTxt').textContent = `읽는 중 ${i+1}/${n}`;
+    $('dots').innerHTML = Array.from({length:n}, (_, j) => `<i class="${j<=i?'on':''}"></i>`).join('');
+    await say1(text);
+    await sleep(550);
+  }
+  if (token === S.speakToken) $('speak').hidden = true;
+}
+
+// ---------- image helpers ----------
+const small = document.createElement('canvas'); small.width = 40; small.height = 30;
+const sctx = small.getContext('2d', {willReadFrequently:true});
+function signature(src){
+  sctx.drawImage(src, 0, 0, 40, 30);
+  const d = sctx.getImageData(0, 0, 40, 30).data, out = new Uint8Array(1200);
+  for (let i = 0; i < 1200; i++) out[i] = (d[i*4]*3 + d[i*4+1]*6 + d[i*4+2]) / 10;
+  return out;
+}
+function diff(a, b){ let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; }
+function toJpeg(src, w, h){
+  const k = Math.min(1, 1568 / Math.max(w, h)), c = document.createElement('canvas');
+  c.width = Math.round(w*k); c.height = Math.round(h*k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+}
+const toB64 = blob => new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(',')[1]); f.readAsDataURL(blob); });
+
+// ---------- solving ----------
+const PROMPT = `사진 속 시험 문제를 모두 풀어 주세요. 유형은 객관식(선택지), 주관식(단답), 서술형(문장 답) 중 하나입니다.
+규칙:
+- 문제가 없거나 글자를 읽을 수 없으면 {"found":false,"reason":"짧은 이유"} 만 출력.
+- 잘려서 풀 수 없는 문제는 제외.
+- 객관식은 choice에 정답 선택지 번호(① → 1)를 정수로, choices에 선택지 개수를 적기.
+- 아래 JSON 하나만 출력하고 다른 글은 쓰지 말 것.
+{"found":true,"problems":[{"no":"문항 번호(없으면 빈 문자열)","type":"객관식|주관식|서술형","choice":3,"choices":5,"answer":"화면에 보여줄 정답","spoken":"소리 내어 읽을 짧은 문장. 예: 18번, 정답 3번","explanation":"풀이 근거 2~3문장"}]}
+- spoken은 서술형이라도 핵심만 2문장 이내. 수식과 기호는 읽기 쉽게 한국어로 풀어 쓰기(예: x² → 엑스 제곱).`;
+
+async function askModel(blob){
+  if (S.sample && S.sampleImg) {
+    const r = await S.sample(PROMPT, {images:[blob], modelTier:'default', cache:false});
+    return r.text;
+  }
+  if (!cfg.key) throw new Error('설정에서 API 키를 넣어 주세요');
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method:'POST',
+    headers:{'content-type':'application/json','x-api-key':cfg.key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify({model:cfg.model, max_tokens:2000, messages:[{role:'user', content:[
+      {type:'image', source:{type:'base64', media_type:'image/jpeg', data: await toB64(blob)}},
+      {type:'text', text:PROMPT}]}]})
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
+  return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+}
+function parse(text){
+  const a = text.indexOf('{'), b = text.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('응답을 읽지 못했어요');
+  return JSON.parse(text.slice(a, b + 1));
+}
+async function solve(blob){
+  S.busy = true; $('vf').classList.add('busy'); setStatus('푸는 중…');
+  try {
+    const data = parse(await askModel(blob));
+    if (!data.found || !Array.isArray(data.problems) || !data.problems.length) {
+      setStatus('문제를 찾지 못함' + (data.reason ? ' — ' + data.reason : '')); return false;
+    }
+    render(data.problems);
+    const spoken = data.problems.map(p => String(p.spoken || p.answer || '')).filter(Boolean).join('. ');
+    S.spokenText = spoken; $('replay').disabled = !spoken;
+    setStatus(`${data.problems.length}문제 풀이 완료`);
+    sayRepeat(spoken);
+    return true;
+  } catch(e) {
+    const msg = (e && (e.message || e.code)) || '오류';
+    setStatus('실패: ' + msg);
+    if (e && e.code === 'rate_limited') await sleep(5000);
+    return false;
+  } finally { S.busy = false; $('vf').classList.remove('busy'); }
+}
+
+// ---------- rendering ----------
+function render(list){
+  const box = $('answers'); box.textContent = '';
+  for (const p of list) {
+    const q = document.createElement('div'); q.className = 'q';
+    const h = document.createElement('div'); h.className = 'qh';
+    const no = document.createElement('span'); no.className = 'qno'; no.textContent = p.no ? `${p.no}번` : '문제';
+    const tg = document.createElement('span'); tg.className = 'tag'; tg.textContent = p.type || '';
+    h.append(no, tg); q.append(h);
+    const ch = parseInt(p.choice, 10);
+    if (p.type === '객관식' && ch >= 1) {
+      const n = Math.min(Math.max(parseInt(p.choices, 10) || 5, ch), 10);
+      const bub = document.createElement('div'); bub.className = 'bub';
+      for (let i = 1; i <= n; i++) { const s = document.createElement('span'); s.textContent = i; if (i === ch) s.className = 'on'; bub.append(s); }
+      q.append(bub);
+    }
+    const ans = document.createElement('div'); ans.className = 'ans' + (p.type === '서술형' ? ' small' : '');
+    ans.textContent = String(p.answer || ''); q.append(ans);
+    if (p.explanation) { const ex = document.createElement('p'); ex.className = 'exp'; ex.textContent = String(p.explanation); q.append(ex); }
+    box.append(q);
+    S.history.unshift({t:new Date(), label:(p.no ? p.no + '번 ' : '') + String(p.answer || '').slice(0, 40)});
+  }
+  S.history = S.history.slice(0, 30);
+  const hl = $('hist'); hl.textContent = '';
+  for (const r of S.history) {
+    const li = document.createElement('li'), a = document.createElement('span'), t = document.createElement('time');
+    a.textContent = r.label; t.textContent = r.t.toLocaleTimeString('ko-KR', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+    li.append(a, t); hl.append(li);
+  }
+}
+function setStatus(t){ $('status').textContent = t; }
+function restartRing(){
+  const r = $('ring'); r.style.setProperty('--iv', cfg.interval + 's');
+  r.classList.remove('run'); void r.getBoundingClientRect(); if (S.running) r.classList.add('run');
+}
+
+// ---------- live scan loop ----------
+async function tick(){
+  if (!S.running) return;
+  restartRing();
+  if (S.busy) return;
+  const v = $('video'), w = v.videoWidth, h = v.videoHeight;
+  if (!w) return;
+  const a = signature(v); await sleep(220); const b = signature(v);
+  if (diff(a, b) > 9) { setStatus('흔들림 — 멈추면 촬영'); return; }
+  if (S.lastSig && diff(b, S.lastSig) < 7) { setStatus('같은 화면 — 다음 문제로 이동하세요'); return; }
+  $('flash').classList.remove('go'); void $('flash').offsetWidth; $('flash').classList.add('go');
+  const blob = await toJpeg(v, w, h);
+  S.lastSig = b;
+  await solve(blob);
+}
+async function start(){
+  unlockSpeech();
+  if (S.running) return stop();
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
+    S.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1440}}, audio:false});
+  } catch(e) {
+    setStatus('여기서는 실시간 카메라를 쓸 수 없어요');
+    $('camNote').textContent = APP
+      ? '카메라 권한이 꺼져 있어요. 설정 > 애플리케이션 > 스캔 풀이 > 권한에서 카메라를 허용한 뒤 다시 시작하세요.'
+      : '이 화면에서는 카메라 실시간 접근이 막혀 있어요. "사진 찍기"를 쓰거나, 이 HTML 파일을 휴대폰 브라우저(https)에서 열면 2초 자동 스캔이 됩니다.';
+    return;
+  }
+  const v = $('video'); v.srcObject = S.stream; $('shot').hidden = true;
+  try { await v.play(); } catch(e) {}
+  S.running = true; S.lastSig = null;
+  $('vf').classList.add('live'); $('vf').classList.remove('shot');
+  $('startBtn').textContent = '스캔 정지'; $('startBtn').classList.add('stop');
+  setStatus(`${cfg.interval}초마다 자동 촬영 중`);
+  S.timer = setInterval(tick, cfg.interval * 1000); restartRing();
+}
+function stop(){
+  S.running = false; clearInterval(S.timer);
+  if (S.stream) S.stream.getTracks().forEach(t => t.stop());
+  S.stream = null; $('vf').classList.remove('live'); $('ring').classList.remove('run');
+  $('startBtn').textContent = '자동 스캔 시작'; $('startBtn').classList.remove('stop');
+  setStatus('정지됨');
+}
+
+// ---------- events ----------
+$('startBtn').addEventListener('click', start);
+$('interval').addEventListener('change', () => { if (S.running) { clearInterval(S.timer); S.timer = setInterval(tick, cfg.interval * 1000); setStatus(`${cfg.interval}초마다 자동 촬영 중`); } });
+$('replay').addEventListener('click', () => { unlockSpeech(); if (S.spokenText) sayRepeat(S.spokenText); });
+$('file').addEventListener('change', async ev => {
+  const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+  if (!f) return;
+  unlockSpeech(); if (S.running) stop();
+  const url = URL.createObjectURL(f), img = $('shot');
+  img.src = url; img.hidden = false; $('vf').classList.add('shot');
+  try {
+    const bmp = await createImageBitmap(f);
+    const blob = await toJpeg(bmp, bmp.width, bmp.height);
+    await solve(blob);
+  } catch(e) { setStatus('사진을 열지 못했어요'); }
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden && S.running) stop(); });
+}
+</script>
+</body>
+</html>

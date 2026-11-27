@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OMR bubble row with one filled answer, inside scan corners. 108dp canvas, safe zone 18..90. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- scan corners -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="4" android:strokeLineCap="round"
+        android:pathData="M30,42 L30,32 L40,32 M68,32 L78,32 L78,42 M78,66 L78,76 L68,76 M40,76 L30,76 L30,66" />
+    <!-- empty bubbles -->
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.5"
+        android:pathData="M39,54 m-4,0 a4,5.5 0 1,0 8,0 a4,5.5 0 1,0 -8,0 M64,54 m-4,0 a4,5.5 0 1,0 8,0 a4,5.5 0 1,0 -8,0" />
+    <!-- filled answer bubble -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M51.5,54 m-5,0 a5,6.5 0 1,0 10,0 a5,6.5 0 1,0 -10,0" />
+</vector>
