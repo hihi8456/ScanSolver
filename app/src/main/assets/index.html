@@ -172,6 +172,7 @@ button.chip{min-height:36px;font:500 13px/1 "IBM Plex Sans KR",sans-serif;backgr
      <label>자동 간격<select id="interval"><option value="1.5">1.5초</option><option value="2">2초</option><option value="3">3초</option><option value="4">4초</option></select></label>
      <label>말 속도<select id="rate"><option value="0.8">느리게</option><option value="1">보통</option><option value="1.25">빠르게</option></select></label>
     </div>
+    <label>카메라<select id="camSel"><option value="">자동 (USB 카메라 우선)</option></select></label>
     <label>영어 읽는 목소리<select id="enVoice"><option value="en-US">미국 원어민</option><option value="en-GB">영국 원어민</option><option value="off">한국어 음성으로 읽기</option></select></label>
    </div>
   </details>
@@ -199,7 +200,7 @@ const S = {cam:false, frozen:false, busy:false, stream:null, timer:null, lastSig
   sample:null, sampleImg:false, tts:null, spokenText:'', speakToken:0, history:[], koVoice:null, shotUrl:null};
 
 // ---------- settings ----------
-const cfg = {repeat:5, interval:2, rate:1, enVoice:'en-US', mode:'tap', engine:'gemini', gkey:'', gmodel:'gemini-3.5-flash', key:'', model:'claude-sonnet-5-5'};
+const cfg = {cam:'', repeat:5, interval:2, rate:1, enVoice:'en-US', mode:'tap', engine:'gemini', gkey:'', gmodel:'gemini-3.5-flash', key:'', model:'claude-sonnet-5-5'};
 try {
   const saved = JSON.parse(localStorage.getItem('scanSolverCfg') || '{}');
   if (saved.v !== 3) { saved.engine = 'gemini'; saved.v = 3; } // v1.4: back to free Gemini once
@@ -472,11 +473,38 @@ function showShot(blob){
 function hideShot(){ $('shot').hidden = true; $('vf').classList.remove('shot'); }
 
 // ---------- camera ----------
+const RES = {width:{ideal:1920}, height:{ideal:1440}};
+const isUsb = d => /usb|uvc|external|외부|webcam|camera [2-9]/i.test(d.label) && !/front|back|전면|후면|facing/i.test(d.label);
+async function listCams(){
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const sel = $('camSel'), esc = t => String(t).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  sel.innerHTML = '<option value="">자동 (USB 카메라 우선)</option>' +
+    cams.map((d, i) => `<option value="${esc(d.deviceId)}">${esc(d.label || ('카메라 ' + (i + 1)))}${isUsb(d) ? ' — USB' : ''}</option>`).join('');
+  sel.value = cams.some(d => d.deviceId === cfg.cam) ? cfg.cam : '';
+  return cams;
+}
+async function openCam(){
+  // 1) 권한부터 받기 (권한이 있어야 카메라 이름이 보임)
+  let st = await navigator.mediaDevices.getUserMedia({video:RES, audio:false});
+  const cams = await listCams();
+  // 2) 고를 카메라: 직접 고른 것 > USB > 전면/후면이 아닌 것 > 마지막(보통 외장)
+  let pick = cams.find(d => d.deviceId === cfg.cam) || cams.find(isUsb)
+    || cams.find(d => !/front|back|전면|후면|facing/i.test(d.label)) || (cams.length > 2 ? cams[cams.length - 1] : null);
+  const cur = st.getVideoTracks()[0] && st.getVideoTracks()[0].getSettings().deviceId;
+  if (pick && pick.deviceId !== cur) {
+    st.getTracks().forEach(t => t.stop());
+    try { st = await navigator.mediaDevices.getUserMedia({video:{...RES, deviceId:{exact:pick.deviceId}}, audio:false}); }
+    catch(e) { st = await navigator.mediaDevices.getUserMedia({video:{...RES, facingMode:{ideal:'environment'}}, audio:false}); pick = null; }
+  }
+  const lbl = pick ? (pick.label || '외장 카메라') : '휴대폰 카메라';
+  $('camNote').textContent = '사용 중: ' + lbl + (pick ? '' : ' (USB 카메라를 찾지 못했어요. 연결을 확인하고 설정 > 카메라에서 골라 주세요)');
+  return st;
+}
 async function startCam(){
   unlockSpeech();
   try {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no camera api');
-    S.stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}, width:{ideal:1920}, height:{ideal:1440}}, audio:false});
+    S.stream = await openCam();
   } catch(e) {
     setStatus('카메라를 쓸 수 없어요');
     $('camNote').textContent = APP
@@ -497,6 +525,10 @@ function stopCam(){
   S.stream = null; S.cam = false; S.frozen = false; hideShot();
   $('ring').classList.remove('run'); setStatus('꺼짐'); updateUI();
 }
+$('camSel').addEventListener('change', async () => {
+  cfg.cam = $('camSel').value; save();
+  if (S.cam) { stopCam(); await startCam(); }
+});
 function startTimer(){
   clearInterval(S.timer); S.timer = setInterval(tick, cfg.interval * 1000); restartRing();
 }
